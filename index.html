@@ -100,17 +100,8 @@ input,select{background:var(--card);border:1px solid var(--line);border-radius:8
 @media(max-width:860px){#dash{grid-template-columns:1fr}.dr{grid-template-columns:24px 80px 1fr auto}.dt{min-width:0}}
 @media(max-width:860px){form{grid-template-columns:1fr 1fr}form input:first-child{grid-column:1/-1}.board{grid-template-columns:1fr}#team{grid-template-columns:1fr 1fr}}
 </style>
-<!-- ====== DÁN CẤU HÌNH FIREBASE CỦA BẠN VÀO ĐÂY (xem hướng dẫn) ====== -->
-<script>
-window.FIREBASE_CONFIG={
-  apiKey:"",
-  authDomain:"",
-  projectId:"",
-  appId:""
-};
-</script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<!-- ====== DÁN LINK GOOGLE APPS SCRIPT (kết thúc bằng /exec) VÀO GIỮA HAI DẤU NHÁY BÊN DƯỚI ====== -->
+<script>window.SHEETS_URL="https://script.google.com/macros/s/AKfycbxPO2l5JrI5-8m28LNXzXIuIscFdTtKdYfEEjc-l8pO-LuAFLZpdduut999qHWvAklW/exec";</script>
 </head>
 <body>
 <main>
@@ -303,9 +294,38 @@ $("#eds").onclick=()=>{
 };
 $("#nday").value=today();
 renderTeam();render();
+function makeSheetsDb(URL){
+  const st={tasks:{},team:null};const subs=[];let pend=0,seq=0,lastW=0,loaded=false;
+  const emit=()=>{if(loaded)subs.forEach(f=>f())};
+  const post=body=>{pend++;seq++;return fetch(URL,{method:"POST",body:JSON.stringify(body)}).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.error||"loi");return j}).finally(()=>{pend--;lastW=Date.now()})};
+  async function pull(){
+    if(pend>0||Date.now()-lastW<3000||(document.hidden&&loaded))return;
+    const s0=seq;
+    try{
+      const j=await(await fetch(URL+(URL.includes("?")?"&":"?")+"t="+Date.now())).json();
+      if(pend>0||seq!==s0)return;
+      st.tasks={};(j.tasks||[]).forEach(t=>{st.tasks[t.id]=t});
+      if(Array.isArray(j.team)&&j.team.length===8&&j.team.every(Boolean))st.team=j.team;
+      loaded=true;emit();
+    }catch(e){}
+  }
+  pull();setInterval(pull,8000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)pull()});
+  const snap=f=>{subs.push(f);if(loaded)f()};
+  return{
+    collection:()=>({
+      doc:id=>({set:d=>{st.tasks[id]=d;emit();return post({op:"set",task:d})},delete:()=>{delete st.tasks[id];emit();return post({op:"del",id})}}),
+      onSnapshot(cb){snap(()=>cb({metadata:{fromCache:false},docs:Object.values(st.tasks).map(t=>({data:()=>t}))}))}
+    }),
+    doc:()=>({
+      set:d=>{st.team=d.names;emit();return post({op:"team",names:d.names})},
+      onSnapshot(cb){snap(()=>cb({exists:!!st.team,metadata:{fromCache:false},data:()=>({names:st.team})}))}
+    })
+  };
+}
 (async()=>{
   try{
-    const m=(window.FIREBASE_CONFIG&&FIREBASE_CONFIG.apiKey&&window.firebase)?(firebase.initializeApp(FIREBASE_CONFIG),firebase.firestore()):null;
+    const m=window.SHEETS_URL?makeSheetsDb(window.SHEETS_URL):null;
     if(!m){tasks=LS.get("eras_tasks",[]);render();return}
     db=m;
     const timer=setTimeout(()=>note("Chưa kết nối được dữ liệu chung. Dữ liệu hiển thị có thể chưa mới nhất."),10000);
@@ -316,7 +336,7 @@ renderTeam();render();
     db.doc("meta/team").onSnapshot(s=>{
       if(s.exists&&Array.isArray(s.data().names)){team=s.data().names.slice(0,8);LS.set("eras_team",team);renderTeam();render()}else if(!s.exists&&!(s.metadata&&s.metadata.fromCache))saveTeam();
     });
-  }catch(e){note("Không kết nối được dữ liệu chung.")}
+  }catch(e){tasks=LS.get("eras_tasks",[]);render()}
 })();
 </script>
 </body>
